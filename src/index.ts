@@ -2,13 +2,15 @@
 
 import { Globalping } from 'globalping';
 import { runMeasurements } from './measure.js';
-import { getCountryName, getCountryContinent, getStateName } from './countries.js';
+import { CONTINENTS, StartLocation, getCountryName, getCountryContinent, getStateName, resolveLocation } from './countries.js';
 
 function printUsage() {
   console.log('Usage: geolocate <IP_ADDRESS> [OPTIONS]');
   console.log('\nGeolocate an IP address using latency measurements from probes worldwide.');
   console.log('\nOptions:');
   console.log('  -L, --limit <number>  Number of probes per measurement (default: 50)');
+  console.log('  -F, --from <location> Start in a continent or country instead of searching worldwide');
+  console.log('                        e.g. oceania, "north america", australia, AU');
   console.log('  -d, --debug           Show detailed traceroute data for debugging');
   console.log('\nEnvironment Variables:');
   console.log('  GLOBALPING_TOKEN      Optional token for higher rate limits');
@@ -92,6 +94,7 @@ async function main() {
   let ip = '';
   let limit = 50;
   let debug = false;
+  let start: StartLocation | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -106,8 +109,26 @@ async function main() {
       i++;
     } else if (arg === '-d' || arg === '--debug') {
       debug = true;
+    } else if (arg === '-F' || arg === '--from') {
+      const fromValue = args[i + 1];
+      if (!fromValue || fromValue.startsWith('-')) {
+        console.error('Error: --from requires a continent or country name');
+        process.exit(1);
+      }
+      const location = resolveLocation(fromValue);
+      if (!location) {
+        console.error(`Error: Unknown location: ${fromValue}`);
+        console.error(`Use a country name, a two-letter country code, or a continent: ${CONTINENTS.map(c => c.name).join(', ')}`);
+        process.exit(1);
+      }
+      start = location;
+      i++;
     } else if (!arg.startsWith('-')) {
       ip = arg;
+    } else {
+      console.error(`Error: Unknown option: ${arg}`);
+      printUsage();
+      process.exit(1);
     }
   }
 
@@ -130,6 +151,11 @@ async function main() {
 
   console.log(`Geolocating ${ip}...\n`);
 
+  if (start) {
+    const skipped = start.type === 'country' ? 'continent and country' : 'continent';
+    console.log(`Starting in ${start.name} (skipping ${skipped} detection)\n`);
+  }
+
   if (limit < 100) {
     console.log(`Note: A limit of ${limit} offers worse results. For better accuracy it is`);
     console.log('recommended to set a limit of at least 100 probes. The higher the limit');
@@ -137,11 +163,14 @@ async function main() {
   }
 
   try {
-    const results = await runMeasurements(client, ip, limit, debug);
+    const results = await runMeasurements(client, ip, limit, debug, start);
     if (results.length > 0 && results[0].isAnycast) {
       process.exit(0);
     }
     printResults(results);
+    if (start && results.length > 0 && results[0].minRtt >= 20) {
+      console.log(`\nNote: high latency. The address may not be in ${start.name}; try again without --from, or with a higher --limit.`);
+    }
     process.exit(0);
   } catch (error: any) {
     console.error(`\nError: ${error.message}`);

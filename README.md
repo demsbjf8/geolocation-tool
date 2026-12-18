@@ -55,11 +55,30 @@ This will improve accuracy, especially for cities but will consume lots of credi
 geolocate 213.133.116.45 -L 200
 
 
+-F/--from starts the search in a continent or country you already know,
+skipping the phases before it and saving credits.
+Accepts continent names, country names and two-letter country codes.
+
+geolocate 213.133.116.45 --from europe
+geolocate 213.133.116.45 --from germany
+geolocate 45.95.160.61 --from "north america"
+
+A continent skips phase 1, a country skips phases 1 and 2.
+By default a country uses up to 50 probes (100 for USA),
+and a continent up to 100 (150 for USA).
+
+
 Provide token explicitly
 
 GLOBALPING_TOKEN=XXX geolocate 213.133.116.45
 
 ```
+
+#### Notes on `--from`
+
+- The location is trusted: only probes in that location are used. If the address is somewhere else, the result will be the closest city within the location, with a high latency.
+- Anycast detection happens in the country phase (and the state phase for the USA). With `--from <country>` it is skipped for all countries except the USA, so an anycast IP will look like a regular city match.
+- Accuracy depends on how many probes Globalping has in the location. A limit above that number has no effect.
 
 ### Example
 

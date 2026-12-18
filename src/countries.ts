@@ -36,3 +36,50 @@ export function getCountryContinent(code: string): string | null {
 export function getStateName(code: string): string {
   return US_STATES[code] || code;
 }
+
+export interface StartLocation {
+  type: 'continent' | 'country';
+  code: string;
+  name: string;
+}
+
+// Common names that differ from the ones used by countries-list.
+const COUNTRY_ALIASES: Record<string, string> = {
+  'usa': 'US', 'united states of america': 'US', 'america': 'US',
+  'uk': 'GB', 'great britain': 'GB',
+  'uae': 'AE',
+  'czechia': 'CZ',
+  'türkiye': 'TR', 'turkiye': 'TR',
+  'myanmar': 'MM', 'burma': 'MM',
+  'korea': 'KR',
+  'holland': 'NL',
+  "côte d'ivoire": 'CI', "cote d'ivoire": 'CI',
+  'dr congo': 'CD', 'drc': 'CD',
+  'swaziland': 'SZ',
+  'cabo verde': 'CV',
+  'macedonia': 'MK'
+};
+
+function normalizeName(name: string): string {
+  return name.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+}
+
+/**
+ * Resolves a continent name, country name or two-letter country code.
+ * Continent codes are not accepted because AF, AS, NA and SA are also country codes.
+ */
+export function resolveLocation(input: string): StartLocation | null {
+  const name = normalizeName(input);
+
+  const continent = CONTINENTS.find(c => normalizeName(c.name) === name);
+  if (continent) {
+    return { type: 'continent', code: continent.code, name: continent.name };
+  }
+
+  const code =
+    Object.entries(countries).find(([, c]) => normalizeName(c.name) === name)?.[0] ??
+    Object.keys(countries).find(c => c.toLowerCase() === name) ??
+    (Object.hasOwn(COUNTRY_ALIASES, name) ? COUNTRY_ALIASES[name] : undefined);
+
+  return code ? { type: 'country', code, name: getCountryName(code) } : null;
+}

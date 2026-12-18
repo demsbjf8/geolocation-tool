@@ -1,5 +1,5 @@
 import { Globalping } from 'globalping';
-import { CONTINENTS, getCountryContinent, getCountryName, getStateName } from './countries.js';
+import { CONTINENTS, StartLocation, getCountryContinent, getCountryName, getStateName } from './countries.js';
 
 export interface ProbeResult {
   country: string;
@@ -15,6 +15,12 @@ export interface ProbeResult {
 function checkRateLimitError(result: any): void {
   if (!result.ok && result.response?.status === 429) {
     throw new Error('You have run out of credits for this session. You can wait for the rate limit to reset or get higher limits by sponsoring us or hosting probes. Learn more at https://dash.globalping.io?view=add-credits');
+  }
+}
+
+function checkNoProbesError(result: any, location: string): void {
+  if (!result.ok && result.data?.error?.type === 'no_probes_found') {
+    throw new Error(`No Globalping probes available in ${location} for this address`);
   }
 }
 
@@ -433,6 +439,7 @@ async function measureCities(
   });
 
   checkRateLimitError(createResult);
+  checkNoProbesError(createResult, getCountryName(country));
 
   if (!createResult.ok) {
     throw new Error(`Failed to create measurement: ${JSON.stringify(createResult.data)}`);
@@ -549,36 +556,44 @@ async function measureUSCities(
   return results;
 }
 
+async function measureWithinCountry(
+  client: Globalping<false>,
+  targetIp: string,
+  country: string,
+  limit: number
+): Promise<ProbeResult[]> {
+  if (country !== 'US') {
+    return measureCities(client, targetIp, country, limit);
+  }
+
+  const stateResults = await measureUSStates(client, targetIp, limit);
+  if (stateResults.length === 0 || stateResults[0].isAnycast) {
+    return stateResults;
+  }
+  return measureUSCities(client, targetIp, stateResults[0].state!, limit);
+}
+
 export async function runMeasurements(
   client: Globalping<false>,
   targetIp: string,
   limit: number = 50,
-  debug: boolean = false
+  debug: boolean = false,
+  start?: StartLocation
 ): Promise<ProbeResult[]> {
-  const { continent } = await measureContinents(client, targetIp);
+  if (start?.type === 'country') {
+    return measureWithinCountry(client, targetIp, start.code, limit);
+  }
+
+  const continent = start?.code ?? (await measureContinents(client, targetIp)).continent;
   const countryResults = await measureCountries(client, targetIp, continent, limit, debug);
 
-  if (countryResults.length > 0 && countryResults[0].country === 'US') {
-    const stateResults = await measureUSStates(client, targetIp, limit);
-    if (stateResults.length > 0) {
-      if (stateResults[0].isAnycast) {
-        return stateResults;
-      }
-      const bestState = stateResults[0].state!;
-      const cityResults = await measureUSCities(client, targetIp, bestState, limit);
-      return cityResults;
-    }
-    return stateResults;
+  if (countryResults.length === 0) {
+    return countryResults;
   }
 
-  if (countryResults.length > 0) {
-    if (countryResults[0].isAnycast) {
-      return countryResults;
-    }
-    const bestCountry = countryResults[0].country;
-    const cityResults = await measureCities(client, targetIp, bestCountry, limit);
-    return cityResults;
+  const best = countryResults[0];
+  if (best.isAnycast && best.country !== 'US') {
+    return countryResults;
   }
-
-  return countryResults;
+  return measureWithinCountry(client, targetIp, best.country, limit);
 }
