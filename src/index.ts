@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { Globalping } from 'globalping';
+import { setWaitForCredits } from './api.js';
 import { formatOneLine, getConfidence, getStatus } from './format.js';
 import { log, setLogMode } from './log.js';
 import { runMeasurements } from './measure.js';
@@ -14,7 +15,8 @@ function printUsage(print: (line: string) => void = console.log) {
   print('  -F, --from <location> Start in a continent or country instead of searching worldwide');
   print('                        e.g. oceania, "north america", australia, AU');
   print('  -o, --oneline         Print only the final result, as one line of |-separated fields');
-  print('  -d, --debug           Show detailed traceroute data for debugging');
+  print('  -w, --wait            When out of credits, wait until they reset and continue');
+  print('  -d, --debug          Show detailed traceroute data for debugging');
   print('\nEnvironment Variables:');
   print('  GLOBALPING_TOKEN      Optional token for higher rate limits');
   print('                        Get your token at: https://dash.globalping.io');
@@ -105,6 +107,8 @@ async function main() {
       debug = true;
     } else if (arg === '-o' || arg === '--oneline') {
       oneline = true;
+    } else if (arg === '-w' || arg === '--wait') {
+      setWaitForCredits(true);
     } else if (arg === '-F' || arg === '--from') {
       const fromValue = args[i + 1];
       if (!fromValue || fromValue.startsWith('-')) {

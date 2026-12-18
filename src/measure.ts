@@ -1,4 +1,5 @@
 import { Globalping } from 'globalping';
+import { createMeasurement, getMeasurement, sleep } from './api.js';
 import { CONTINENTS, StartLocation, getCountryContinent, getCountryName, getStateName } from './countries.js';
 import { log, logProgress } from './log.js';
 
@@ -11,12 +12,6 @@ export interface ProbeResult {
   probeAsn: number;
   probeNetwork: string;
   isAnycast?: boolean;
-}
-
-function checkRateLimitError(result: any): void {
-  if (!result.ok && result.response?.status === 429) {
-    throw new Error('You have run out of credits for this session. You can wait for the rate limit to reset or get higher limits by sponsoring us or hosting probes. Learn more at https://dash.globalping.io?view=add-credits');
-  }
 }
 
 function checkNoProbesError(result: any, location: string): void {
@@ -115,13 +110,11 @@ async function measureContinents(
 ): Promise<{ continent: string; avgLatency: number }> {
   log('Phase 1: Detecting continent...');
 
-  const result = await client.createMeasurement({
+  const result = await createMeasurement(client, {
     type: 'traceroute',
     target: targetIp,
     locations: CONTINENTS.map(c => ({ magic: c.magic, limit: 5 }))
   });
-
-  checkRateLimitError(result);
 
   if (!result.ok) {
     throw new Error(`Failed to create measurement: ${JSON.stringify(result.data)}`);
@@ -169,10 +162,6 @@ async function measureContinents(
   log(`\nBest continent: ${continentInfo?.name} (${best.avgLatency.toFixed(2)} ms)\n`);
 
   return best;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 function aggregateLatenciesByField(
@@ -273,8 +262,7 @@ async function pollMeasurement(
   let data: any;
 
   while (true) {
-    const result = await client.getMeasurement(measurementId);
-    checkRateLimitError(result);
+    const result = await getMeasurement(client, measurementId);
 
     if (!result.ok) {
       throw new Error(`Failed to get measurement: ${JSON.stringify(result.data)}`);
@@ -321,8 +309,7 @@ async function pollMeasurementByAverage(
   let data: any;
 
   while (true) {
-    const result = await client.getMeasurement(measurementId);
-    checkRateLimitError(result);
+    const result = await getMeasurement(client, measurementId);
 
     if (!result.ok) {
       throw new Error(`Failed to get measurement: ${JSON.stringify(result.data)}`);
@@ -368,13 +355,11 @@ async function measureCountries(
   log('Phase 2: Detecting country...');
 
   const continentInfo = CONTINENTS.find(c => c.code === continent);
-  const createResult = await client.createMeasurement({
+  const createResult = await createMeasurement(client, {
     type: 'traceroute',
     target: targetIp,
     locations: [{ magic: continentInfo!.magic, limit }]
   });
-
-  checkRateLimitError(createResult);
 
   if (!createResult.ok) {
     throw new Error(`Failed to create measurement: ${JSON.stringify(createResult.data)}`);
@@ -433,13 +418,12 @@ async function measureCities(
 ): Promise<ProbeResult[]> {
   log('Phase 3: Detecting city...');
 
-  const createResult = await client.createMeasurement({
+  const createResult = await createMeasurement(client, {
     type: 'traceroute',
     target: targetIp,
     locations: [{ country, limit }]
   });
 
-  checkRateLimitError(createResult);
   checkNoProbesError(createResult, getCountryName(country));
 
   if (!createResult.ok) {
@@ -471,13 +455,11 @@ async function measureUSStates(
 ): Promise<ProbeResult[]> {
   log('Phase 3: Detecting US state...');
 
-  const createResult = await client.createMeasurement({
+  const createResult = await createMeasurement(client, {
     type: 'traceroute',
     target: targetIp,
     locations: [{ magic: 'united states', limit }]
   });
-
-  checkRateLimitError(createResult);
 
   if (!createResult.ok) {
     throw new Error(`Failed to create measurement: ${JSON.stringify(createResult.data)}`);
@@ -527,13 +509,11 @@ async function measureUSCities(
 ): Promise<ProbeResult[]> {
   log('Phase 4: Detecting city...');
 
-  const createResult = await client.createMeasurement({
+  const createResult = await createMeasurement(client, {
     type: 'traceroute',
     target: targetIp,
     locations: [{ country: 'US', state, limit }]
   });
-
-  checkRateLimitError(createResult);
 
   if (!createResult.ok) {
     throw new Error(`Failed to create measurement: ${JSON.stringify(createResult.data)}`);

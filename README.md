@@ -74,6 +74,12 @@ See "One-line output" below.
 geolocate 213.133.116.45 -o
 
 
+-w/--wait pauses the tool when you run out of credits and continues when they reset.
+Without it, the tool stops with an error. See "Processing a list in the background" below.
+
+geolocate 213.133.116.45 -w
+
+
 Provide token explicitly
 
 GLOBALPING_TOKEN=XXX geolocate 213.133.116.45
@@ -117,6 +123,27 @@ Process a list of addresses and show the most reliable results:
 ```shell
 while read -r ip; do geolocate "$ip" -o; done < ips.txt > results.txt
 awk -F'|' '$2 == "ok" && $3 == "Very High" { print $1, $4, $6 }' results.txt
+```
+
+### Processing a list in the background
+
+Combine `-o` with `-w`/`--wait` to work through a list that needs more credits than you have per hour:
+
+```shell
+nohup sh -c 'while read -r ip; do geolocate "$ip" -o -w; done < ips.txt' > results.txt 2> progress.log &
+```
+
+Each result is written to `results.txt` as soon as it is ready. When credits run out, the tool waits until they reset and continues with the same measurement. Pauses are reported on stderr, here in `progress.log`:
+
+```
+Out of credits (0 left, 50 needed). Waiting 31 min, until 11:53:30.
+```
+
+- If a single measurement needs more credits than can be available at once, the tool reports an error instead of waiting.
+- Only missing credits are waited for. Other failures, such as a network outage, still give an `error` line. To collect those addresses for another run:
+
+```shell
+awk -F'|' '$2 == "error" { print $1 }' results.txt > retry.txt
 ```
 
 ### Example
