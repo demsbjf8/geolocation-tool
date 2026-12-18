@@ -1,5 +1,6 @@
 import { Globalping } from 'globalping';
 import { CONTINENTS, StartLocation, getCountryContinent, getCountryName, getStateName } from './countries.js';
+import { log, logProgress } from './log.js';
 
 export interface ProbeResult {
   country: string;
@@ -48,7 +49,7 @@ function extractLatencyFromTraceroute(result: any, debug: boolean = false, probe
 
   if (!hasValidHopAtThreeOrHigher) {
     if (debug && probeInfo) {
-      console.log(`  [REJECTED] ${probeInfo.city}, ${probeInfo.country} - No valid hop at position 3+`);
+      log(`  [REJECTED] ${probeInfo.city}, ${probeInfo.country} - No valid hop at position 3+`);
     }
     return null;
   }
@@ -81,7 +82,7 @@ function extractLatencyFromTraceroute(result: any, debug: boolean = false, probe
 
   if (timeoutCount > 10) {
     if (debug && probeInfo) {
-      console.log(`  [REJECTED] ${probeInfo.city}, ${probeInfo.country} - Last hop ${lastValidHopIndex + 1}, then ${timeoutCount} timeouts`);
+      log(`  [REJECTED] ${probeInfo.city}, ${probeInfo.country} - Last hop ${lastValidHopIndex + 1}, then ${timeoutCount} timeouts`);
     }
     return null;
   }
@@ -91,16 +92,16 @@ function extractLatencyFromTraceroute(result: any, debug: boolean = false, probe
   const latency = Math.min(...rtts);
 
   if (debug && probeInfo) {
-    console.log(`  [ACCEPTED] ${probeInfo.city}, ${probeInfo.country} - Hop ${lastValidHopIndex + 1}: ${latency.toFixed(2)}ms, ${timeoutCount} timeouts after`);
+    log(`  [ACCEPTED] ${probeInfo.city}, ${probeInfo.country} - Hop ${lastValidHopIndex + 1}: ${latency.toFixed(2)}ms, ${timeoutCount} timeouts after`);
     for (let j = 0; j < Math.min(result.hops.length, 5); j++) {
       const h = result.hops[j];
       if (h.timings && h.timings.length > 0) {
         const hopRtts = h.timings.map((t: any) => t.rtt).filter((r: number) => r > 0);
         if (hopRtts.length > 0) {
-          console.log(`    Hop ${j + 1}: ${hopRtts.map((r: number) => r.toFixed(2)).join(', ')} ms`);
+          log(`    Hop ${j + 1}: ${hopRtts.map((r: number) => r.toFixed(2)).join(', ')} ms`);
         }
       } else {
-        console.log(`    Hop ${j + 1}: * *`);
+        log(`    Hop ${j + 1}: * *`);
       }
     }
   }
@@ -112,7 +113,7 @@ async function measureContinents(
   client: Globalping<false>,
   targetIp: string
 ): Promise<{ continent: string; avgLatency: number }> {
-  console.log('Phase 1: Detecting continent...');
+  log('Phase 1: Detecting continent...');
 
   const result = await client.createMeasurement({
     type: 'traceroute',
@@ -129,7 +130,7 @@ async function measureContinents(
   const measurementId = result.data.id;
   const expectedProbes = result.data.probesCount;
 
-  console.log(`  Measuring from ${expectedProbes} probes...\n`);
+  log(`  Measuring from ${expectedProbes} probes...\n`);
 
   const data = await pollMeasurementByAverage(
     client,
@@ -154,7 +155,7 @@ async function measureContinents(
   for (const [continent, latencies] of continentLatencies) {
     const avgLatency = latencies.reduce((a, b) => a + b, 0) / latencies.length;
     const continentInfo = CONTINENTS.find(c => c.code === continent);
-    console.log(`  ${continentInfo?.name || continent}: ${avgLatency.toFixed(2)} ms`);
+    log(`  ${continentInfo?.name || continent}: ${avgLatency.toFixed(2)} ms`);
     measurements.push({ continent, avgLatency });
   }
 
@@ -165,7 +166,7 @@ async function measureContinents(
   }
 
   const continentInfo = CONTINENTS.find(c => c.code === best.continent);
-  console.log(`\nBest continent: ${continentInfo?.name} (${best.avgLatency.toFixed(2)} ms)\n`);
+  log(`\nBest continent: ${continentInfo?.name} (${best.avgLatency.toFixed(2)} ms)\n`);
 
   return best;
 }
@@ -258,7 +259,7 @@ function renderProgressBar(finished: number, total: number, bestName?: string, b
     line += ` - Best: ${bestName} (${bestLatency.toFixed(2)} ms)`;
   }
 
-  process.stdout.write('\r' + line.padEnd(100));
+  logProgress('\r' + line.padEnd(100));
 }
 
 async function pollMeasurement(
@@ -299,7 +300,7 @@ async function pollMeasurement(
     renderProgressBar(finishedCount, expectedProbes, bestName, bestLatency);
 
     if (data.status !== 'in-progress') {
-      process.stdout.write('\n\n');
+      logProgress('\n\n');
       break;
     }
 
@@ -347,7 +348,7 @@ async function pollMeasurementByAverage(
     renderProgressBar(finishedCount, expectedProbes, bestName, bestLatency);
 
     if (data.status !== 'in-progress') {
-      process.stdout.write('\n\n');
+      logProgress('\n\n');
       break;
     }
 
@@ -364,7 +365,7 @@ async function measureCountries(
   limit: number,
   debug: boolean = false
 ): Promise<ProbeResult[]> {
-  console.log('Phase 2: Detecting country...');
+  log('Phase 2: Detecting country...');
 
   const continentInfo = CONTINENTS.find(c => c.code === continent);
   const createResult = await client.createMeasurement({
@@ -382,7 +383,7 @@ async function measureCountries(
   const measurementId = createResult.data.id;
   const expectedProbes = createResult.data.probesCount;
 
-  console.log(`  Measuring from ${expectedProbes} probes...\n`);
+  log(`  Measuring from ${expectedProbes} probes...\n`);
 
   const data = await pollMeasurement(
     client,
@@ -392,13 +393,13 @@ async function measureCountries(
   );
 
   if (debug) {
-    console.log('\n=== DEBUG: Country Detection Results ===');
+    log('\n=== DEBUG: Country Detection Results ===');
   }
 
   const countryData = aggregateLatenciesByField(data.results, (item) => item.probe.country, debug);
 
   if (debug) {
-    console.log('=====================================\n');
+    log('=====================================\n');
   }
 
   const results = buildProbeResults(countryData, '');
@@ -407,17 +408,17 @@ async function measureCountries(
   for (let i = 0; i < topCount; i++) {
     const r = results[i];
     const countryName = getCountryName(r.country);
-    console.log(`  ${countryName}: ${r.minRtt.toFixed(2)}ms`);
+    log(`  ${countryName}: ${r.minRtt.toFixed(2)}ms`);
   }
 
   if (results.length > 0) {
     if (detectAnycast(results, 11, 6)) {
-      console.log('\nAnycast IP detected. This IP is most likely part of a regional or global anycast network.\n');
+      log('\nAnycast IP detected. This IP is most likely part of a regional or global anycast network.\n');
       results[0].isAnycast = true;
     } else {
       const best = results[0];
       const countryName = getCountryName(best.country);
-      console.log(`\nBest country: ${countryName} (${best.minRtt.toFixed(2)}ms)\n`);
+      log(`\nBest country: ${countryName} (${best.minRtt.toFixed(2)}ms)\n`);
     }
   }
 
@@ -430,7 +431,7 @@ async function measureCities(
   country: string,
   limit: number
 ): Promise<ProbeResult[]> {
-  console.log('Phase 3: Detecting city...');
+  log('Phase 3: Detecting city...');
 
   const createResult = await client.createMeasurement({
     type: 'traceroute',
@@ -448,7 +449,7 @@ async function measureCities(
   const measurementId = createResult.data.id;
   const expectedProbes = createResult.data.probesCount;
 
-  console.log(`  Measuring from ${expectedProbes} probes...\n`);
+  log(`  Measuring from ${expectedProbes} probes...\n`);
 
   const data = await pollMeasurement(
     client,
@@ -468,7 +469,7 @@ async function measureUSStates(
   targetIp: string,
   limit: number
 ): Promise<ProbeResult[]> {
-  console.log('Phase 3: Detecting US state...');
+  log('Phase 3: Detecting US state...');
 
   const createResult = await client.createMeasurement({
     type: 'traceroute',
@@ -485,7 +486,7 @@ async function measureUSStates(
   const measurementId = createResult.data.id;
   const expectedProbes = createResult.data.probesCount;
 
-  console.log(`  Measuring from ${expectedProbes} probes...\n`);
+  log(`  Measuring from ${expectedProbes} probes...\n`);
 
   const data = await pollMeasurement(
     client,
@@ -501,17 +502,17 @@ async function measureUSStates(
   for (let i = 0; i < topCount; i++) {
     const r = results[i];
     const stateName = getStateName(r.state!);
-    console.log(`  ${stateName}: ${r.minRtt.toFixed(2)}ms`);
+    log(`  ${stateName}: ${r.minRtt.toFixed(2)}ms`);
   }
 
   if (results.length > 0) {
     if (detectAnycast(results, 11, 6)) {
-      console.log('\nAnycast IP detected. This IP is most likely part of a regional or global anycast network.\n');
+      log('\nAnycast IP detected. This IP is most likely part of a regional or global anycast network.\n');
       results[0].isAnycast = true;
     } else {
       const best = results[0];
       const stateName = getStateName(best.state!);
-      console.log(`\nBest state: ${stateName} (${best.minRtt.toFixed(2)}ms)\n`);
+      log(`\nBest state: ${stateName} (${best.minRtt.toFixed(2)}ms)\n`);
     }
   }
 
@@ -524,7 +525,7 @@ async function measureUSCities(
   state: string,
   limit: number
 ): Promise<ProbeResult[]> {
-  console.log('Phase 4: Detecting city...');
+  log('Phase 4: Detecting city...');
 
   const createResult = await client.createMeasurement({
     type: 'traceroute',
@@ -541,7 +542,7 @@ async function measureUSCities(
   const measurementId = createResult.data.id;
   const expectedProbes = createResult.data.probesCount;
 
-  console.log(`  Measuring from ${expectedProbes} probes...\n`);
+  log(`  Measuring from ${expectedProbes} probes...\n`);
 
   const data = await pollMeasurement(
     client,
@@ -592,7 +593,7 @@ export async function runMeasurements(
   }
 
   const best = countryResults[0];
-  if (best.isAnycast && best.country !== 'US') {
+  if (best.isAnycast) {
     return countryResults;
   }
   return measureWithinCountry(client, targetIp, best.country, limit);

@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 
 import { Globalping } from 'globalping';
+import { formatOneLine, getConfidence, getStatus } from './format.js';
+import { log, setLogMode } from './log.js';
 import { runMeasurements } from './measure.js';
 import { CONTINENTS, StartLocation, getCountryName, getCountryContinent, getStateName, resolveLocation } from './countries.js';
 
-function printUsage() {
-  console.log('Usage: geolocate <IP_ADDRESS> [OPTIONS]');
-  console.log('\nGeolocate an IP address using latency measurements from probes worldwide.');
-  console.log('\nOptions:');
-  console.log('  -L, --limit <number>  Number of probes per measurement (default: 50)');
-  console.log('  -F, --from <location> Start in a continent or country instead of searching worldwide');
-  console.log('                        e.g. oceania, "north america", australia, AU');
-  console.log('  -d, --debug           Show detailed traceroute data for debugging');
-  console.log('\nEnvironment Variables:');
-  console.log('  GLOBALPING_TOKEN      Optional token for higher rate limits');
-  console.log('                        Get your token at: https://dash.globalping.io');
+function printUsage(print: (line: string) => void = console.log) {
+  print('Usage: geolocate <IP_ADDRESS> [OPTIONS]');
+  print('\nGeolocate an IP address using latency measurements from probes worldwide.');
+  print('\nOptions:');
+  print('  -L, --limit <number>  Number of probes per measurement (default: 50)');
+  print('  -F, --from <location> Start in a continent or country instead of searching worldwide');
+  print('                        e.g. oceania, "north america", australia, AU');
+  print('  -o, --oneline         Print only the final result, as one line of |-separated fields');
+  print('  -d, --debug           Show detailed traceroute data for debugging');
+  print('\nEnvironment Variables:');
+  print('  GLOBALPING_TOKEN      Optional token for higher rate limits');
+  print('                        Get your token at: https://dash.globalping.io');
 }
 
 function isValidIp(ip: string): boolean {
@@ -69,17 +72,7 @@ function printResults(results: any[]) {
   }
 
   console.log(`  Minimum Latency: ${best.minRtt.toFixed(2)} ms`);
-
-  if (best.minRtt < 1) {
-    console.log(`  Confidence: Very High`);
-  } else if (best.minRtt < 5) {
-    console.log(`  Confidence: High`);
-  } else if (best.minRtt < 20) {
-    console.log(`  Confidence: Medium`);
-  } else {
-    console.log(`  Confidence: Low`);
-  }
-
+  console.log(`  Confidence: ${getConfidence(best.minRtt)}`);
   console.log('═══════════════════════════════════════════════════');
 }
 
@@ -94,6 +87,7 @@ async function main() {
   let ip = '';
   let limit = 50;
   let debug = false;
+  let oneline = false;
   let start: StartLocation | undefined;
 
   for (let i = 0; i < args.length; i++) {
@@ -109,6 +103,8 @@ async function main() {
       i++;
     } else if (arg === '-d' || arg === '--debug') {
       debug = true;
+    } else if (arg === '-o' || arg === '--oneline') {
+      oneline = true;
     } else if (arg === '-F' || arg === '--from') {
       const fromValue = args[i + 1];
       if (!fromValue || fromValue.startsWith('-')) {
@@ -127,19 +123,26 @@ async function main() {
       ip = arg;
     } else {
       console.error(`Error: Unknown option: ${arg}`);
-      printUsage();
+      printUsage(console.error);
       process.exit(1);
     }
   }
 
   if (!ip) {
     console.error('Error: IP address is required');
-    printUsage();
+    printUsage(console.error);
     process.exit(1);
+  }
+
+  if (oneline) {
+    setLogMode(debug ? 'stderr' : 'silent');
   }
 
   if (!isValidIp(ip)) {
     console.error(`Error: Invalid IP address: ${ip}`);
+    if (oneline) {
+      console.log(formatOneLine(ip, 'error'));
+    }
     process.exit(1);
   }
 
@@ -149,21 +152,25 @@ async function main() {
     timeout: 60000
   });
 
-  console.log(`Geolocating ${ip}...\n`);
+  log(`Geolocating ${ip}...\n`);
 
   if (start) {
     const skipped = start.type === 'country' ? 'continent and country' : 'continent';
-    console.log(`Starting in ${start.name} (skipping ${skipped} detection)\n`);
+    log(`Starting in ${start.name} (skipping ${skipped} detection)\n`);
   }
 
   if (limit < 100) {
-    console.log(`Note: A limit of ${limit} offers worse results. For better accuracy it is`);
-    console.log('recommended to set a limit of at least 100 probes. The higher the limit');
-    console.log('the higher the accuracy. Best results start at 250.\n');
+    log(`Note: A limit of ${limit} offers worse results. For better accuracy it is`);
+    log('recommended to set a limit of at least 100 probes. The higher the limit');
+    log('the higher the accuracy. Best results start at 250.\n');
   }
 
   try {
     const results = await runMeasurements(client, ip, limit, debug, start);
+    if (oneline) {
+      console.log(formatOneLine(ip, getStatus(results), results));
+      process.exit(0);
+    }
     if (results.length > 0 && results[0].isAnycast) {
       process.exit(0);
     }
@@ -173,7 +180,10 @@ async function main() {
     }
     process.exit(0);
   } catch (error: any) {
-    console.error(`\nError: ${error.message}`);
+    console.error(`${oneline ? '' : '\n'}Error: ${error.message}`);
+    if (oneline) {
+      console.log(formatOneLine(ip, 'error'));
+    }
     process.exit(1);
   }
 }
